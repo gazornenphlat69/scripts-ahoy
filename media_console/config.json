@@ -6,7 +6,7 @@
     "plex_scanner": "d:\\Plex\\Plex Media Server\\Plex Media Scanner.exe",
     "plex_sections": [67, 3, 60, 71, 73, 74, 75, 5],
     "tv_dupes_dir": "N:\\TV Shows\\D",
-    "report_dir": "N:\\",
+    "report_dir": "N:\\reports",
     "tdarr_url": "https://10.120.1.147:8265",
     "tdarr_api_key_env": "TDARR_API_KEY",
     "tdarr_out_ext": ".mkv",
@@ -16,6 +16,6 @@
     "duration_tolerance_seconds": 1.0,
     "reboot_delay_seconds": 30,
     "windows_computers_file": "windows_computers.json",
-    "winrm_port": 5985,
-    "winrm_use_https": false
+    "winrm_port": 5986,
+    "winrm_use_https": true
 }

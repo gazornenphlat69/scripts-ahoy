@@ -49,7 +49,7 @@ Anything other than the confirmation word cancels.
 | 4 | Reboot | Restarts the computer | 30-second delay, cancel with `shutdown /a` |
 | 5 | Archive folders | Creates `.rar`, deletes folder | Runs `rar t` before deleting |
 | 6 | FLAC to MP3 | Converts, deletes FLAC | Duration must match the source, output must have audio, and must decode with no errors |
-| 7 | MKA to MP3 | Converts, deletes MKA | Same checks as item 6 |
+| 7 | MKA to MP3 | Converts to stereo 44.1 kHz (surround is mixed down), deletes MKA | Same checks as item 6 |
 | 8 | Remove text from folder names | Renames folders | Skips empty or colliding names |
 | 9 | Underscores to spaces | Renames folders | Skips empty or colliding names |
 | 10 | Organize files | Moves files into folders | Skips existing destinations |
@@ -72,7 +72,7 @@ Settings for the safe tools live in `media_console/config.json`:
     "plex_scanner": "d:\\Plex\\Plex Media Server\\Plex Media Scanner.exe",
     "plex_sections": [67, 3, 60, 71, 73, 74, 75, 5],
     "tv_dupes_dir": "N:\\TV Shows\\D",
-    "report_dir": "N:\\",
+    "report_dir": "N:\\reports",
     "tdarr_url": "https://10.120.1.147:8265",
     "tdarr_api_key_env": "TDARR_API_KEY",
     "tdarr_out_ext": ".mkv",
@@ -82,12 +82,13 @@ Settings for the safe tools live in `media_console/config.json`:
     "duration_tolerance_seconds": 1.0,
     "reboot_delay_seconds": 30,
     "windows_computers_file": "windows_computers.json",
-    "winrm_port": 5985,
-    "winrm_use_https": false
+    "winrm_port": 5986,
+    "winrm_use_https": true
 }
 ```
 
-Check these paths before the first run. Several are specific to the original
+Check these paths before the first run. Create the `report_dir` folder first; the duplicate scan
+stops with a clear error if it is missing. Several are specific to the original
 setup (the `N:` drive, the Tdarr address, and the Plex section IDs).
 
 Secrets are never stored in the config. Tdarr's API key is read from the
@@ -172,6 +173,14 @@ equivalent for it.
   them on a copy of a small test folder first.
 - **Verification depends on ffprobe.** If it cannot read a duration, the
   source file is kept.
+- **WinRM uses HTTPS (port 5986) by default.** The PC running the tool must
+  trust the target's certificate, and pywinrm checks it. Set
+  `winrm_use_https` to `false` (port 5985) only on a trusted home LAN: plain
+  HTTP sends NTLM credential material that anyone on that network can capture.
+- **Self-signed Tdarr certificates fail.** If Tdarr uses a self-signed
+  certificate, Tdarr cleanup stops with "Could not query Tdarr" and a
+  `CERTIFICATE_VERIFY_FAILED` message. Install a trusted certificate on Tdarr.
+  The tools do not offer an option to skip certificate checks.
 - **Tdarr and WinRM actions are untested against real servers.** The request
   and command formats were copied from the original launcher; check one
   record or one host before running them on a whole library.
