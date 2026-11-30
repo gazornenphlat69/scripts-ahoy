@@ -1,7 +1,7 @@
 from pathlib import Path
 
-import tools
-from tools import (find_episode_dupes, plan_renames,
+from media_console import tools
+from media_console.tools import (find_episode_dupes, plan_renames,
                    run_actions, verify_conversion)
 
 
@@ -129,3 +129,19 @@ def test_confirmed_action_runs_on_every_item(monkeypatch):
     calls = []
     run_actions([1, 2], str, lambda it: calls.append(it) or True, "test")
     assert calls == [1, 2]
+
+
+# ---------- episode codes ----------
+
+def test_episode_codes_normalise_single_digit_and_multi_episode():
+    from media_console.tools import episode_key
+    assert episode_key("Show.S1E2.1080p") == "S01E02"
+    assert episode_key("show.s01e02") == "S01E02"
+    assert episode_key("Show.S01E01E02") == "S01E01E02"
+    assert episode_key("Show.S01E01-E02") == "S01E01E02"
+    assert episode_key("Show - 012") is None
+
+
+def test_single_digit_and_padded_copies_are_grouped():
+    videos = [Path("Show.S1E2.mkv"), Path("show.s01e02.mp4"), Path("Show.S01E01.mkv")]
+    assert list(find_episode_dupes(videos)) == ["S01E02"]

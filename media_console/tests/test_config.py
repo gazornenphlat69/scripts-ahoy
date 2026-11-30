@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from common import ConfigError, load_config, validate_config
+from media_console.common import ConfigError, load_config, validate_config
 
 VALID = {
     "ffmpeg": "ffmpeg",

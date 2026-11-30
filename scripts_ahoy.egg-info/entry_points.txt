@@ -1,0 +1,2 @@
+[console_scripts]
+media-console = media_console.tools:main
