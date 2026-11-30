@@ -151,7 +151,7 @@ files on your library.
 ## The original launcher
 
 The original menu-driven launcher (`legacy/scripts_ahoy.py`) has been removed.
-Its last version is tagged `legacy-launcher-final` in git history.
+Its last version is in git history at commit `45091e4`, as `legacy/scripts_ahoy.py`.
 
 ## Known limitations
 
