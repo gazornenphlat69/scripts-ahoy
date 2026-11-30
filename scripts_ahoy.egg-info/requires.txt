@@ -1,0 +1,7 @@
+
+[dev]
+pytest>=8
+ruff>=0.5
+
+[winrm]
+pywinrm>=0.4

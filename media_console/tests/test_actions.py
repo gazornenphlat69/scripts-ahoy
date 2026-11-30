@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-import tools
-from tools import (context_menu_commands, load_saved_computers, plex_commands,
+from media_console import tools
+from media_console.tools import (context_menu_commands, load_saved_computers, plex_commands,
                    rar_wizard_plan, recent_item_files, run_actions,
                    save_computers, select_tdarr_targets, unique_output_path,
                    validate_computer)
@@ -212,3 +212,41 @@ def test_tdarr_request_refuses_plain_http(monkeypatch):
     import pytest
     with pytest.raises(ValueError, match="https"):
         tools.tdarr_request({"data": {}})
+
+
+def test_verified_delete_removes_only_after_every_check_passes(tmp_path):
+    f = tmp_path / "a.flac"
+    f.write_text("x")
+    order = []
+    outcome = tools.verified_delete(
+        f,
+        [("first", lambda: order.append("first") or True),
+         ("second", lambda: order.append("second") or True)],
+        before_delete=lambda: order.append("record"),
+    )
+    assert outcome == tools.DELETED
+    assert not f.exists()
+    assert order == ["first", "second", "record"]
+
+
+def test_verified_delete_never_deletes_when_a_check_fails(tmp_path):
+    f = tmp_path / "a.flac"
+    f.write_text("x")
+    removed = []
+    outcome = tools.verified_delete(
+        f, [("decode failed", lambda: False)], remove=lambda: removed.append(True),
+    )
+    assert outcome == tools.FAILED
+    assert f.exists() and removed == []
+
+
+def test_verified_delete_keeps_source_when_record_removal_fails(tmp_path):
+    f = tmp_path / "a.mkv"
+    f.write_text("x")
+
+    def record_fails():
+        raise RuntimeError("tdarr down")
+
+    outcome = tools.verified_delete(f, [("ok", lambda: True)], before_delete=record_fails)
+    assert outcome == tools.KEPT
+    assert f.exists()

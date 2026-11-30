@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from tools import parse_ffprobe_video, probe_video, rank_by_quality
+from media_console.tools import parse_ffprobe_video, probe_video, rank_by_quality
 
 
 def entry(name, height=None, bitrate=None):

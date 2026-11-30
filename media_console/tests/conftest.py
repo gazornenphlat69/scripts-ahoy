@@ -1,6 +1,6 @@
-"""Make media_console modules importable when pytest runs from any directory."""
+"""Make the media_console package importable when pytest runs from any directory."""
 
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
