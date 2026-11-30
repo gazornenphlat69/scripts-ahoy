@@ -54,11 +54,6 @@ def find_episode_dupes(videos):
     return {ep: fs for ep, fs in sorted(episodes.items()) if len(fs) > 1}
 
 
-def rank_copies(paths):
-    """Order copies best first: MKV, then MP4, then AVI, then anything else."""
-    return sorted(paths, key=lambda p: PRIORITY.get(Path(p).suffix.lower(), 4))
-
-
 def parse_ffprobe_video(text):
     """Read (height, bitrate) from ffprobe's JSON output. Returns (None, None) if unreadable."""
     try:
@@ -131,7 +126,11 @@ def plan_renames(root, needle, replacement):
             skipped.append((d.name, "new name would be empty"))
             continue
         dst = d.with_name(new_name)
-        if dst.exists() or dst in taken:
+        if dst.exists() and new_name.lower() == d.name.lower():
+            # On Windows (case-insensitive) this is the folder itself, not a clash.
+            skipped.append((d.name, f"case-only rename to '{new_name}' is not possible on "
+                                    "Windows; rename it in two steps through another name"))
+        elif dst.exists() or dst in taken:
             skipped.append((d.name, f"'{new_name}' already exists"))
         else:
             taken.add(dst)
@@ -237,6 +236,13 @@ def scan_duplicates():
         return
     if not have_command(ffprobe):
         warn("ffprobe not found; duplicates will be ranked by container only.")
+    now = datetime.now()
+    report = Path(CFG["report_dir"]) / f"duplicate_scan_{now:%Y%m%d_%H%M%S}.txt"
+    try:
+        lf = open(report, "w", encoding="utf-8")
+    except OSError as e:
+        error(f"Cannot write the report to {report}: {e}. Check report_dir in config.json.")
+        return
     videos = sorted(
         (Path(r) / f for r, _dirs, files in os.walk(folder) for f in files
          if f.lower().endswith(VIDEO_EXTS)),
@@ -244,9 +250,7 @@ def scan_duplicates():
     )
     dupes = find_episode_dupes(videos)
 
-    now = datetime.now()
-    report = Path(CFG["report_dir"]) / f"duplicate_scan_{now:%Y%m%d_%H%M%S}.txt"
-    with open(report, "w", encoding="utf-8") as lf:
+    with lf:
         lf.write(f"Duplicate scan {now:%Y-%m-%d %H:%M:%S}\n")
         lf.write(f"Directory: {folder}\n")
         lf.write(f"Video files found: {len(videos)}\n")
@@ -481,6 +485,8 @@ def unique_output_path(folder, stem, ext, exists=os.path.exists):
 
 def tdarr_request(payload):
     """POST to Tdarr's cruddb API. The key is read from an environment variable."""
+    if not CFG["tdarr_url"].lower().startswith("https://"):
+        raise ValueError("tdarr_url must start with https:// so the API key is never sent in plaintext.")
     headers = {"Content-Type": "application/json"}
     key = os.environ.get(CFG["tdarr_api_key_env"], "")
     if key:
@@ -843,27 +849,31 @@ ACTIONS = {
 
 
 def main():
-    global DRY_RUN
-    while True:
-        say("=== MEDIA CONSOLE ===", AMBER)
-        for key in sorted(ACTIONS, key=int):
-            name, _fn = ACTIONS[key]
-            say(f"{key}) {name}")
-        say("D) Toggle dry run    Q) Quit")
-        state = "ON (preview only)" if DRY_RUN else "OFF (changes apply after confirm)"
-        warn(f"Dry run is {state}")
-        choice = input("SELECT> ").strip().upper()
-        if choice in ("", "Q"):
-            break
-        if choice == "D":
-            DRY_RUN = not DRY_RUN
-            continue
-        if choice in ACTIONS:
-            ACTIONS[choice][1]()
-            pause()
-        else:
-            error(f"INVALID OPTION: {choice}")
+    try:
+        global DRY_RUN
+        while True:
+            say("=== MEDIA CONSOLE ===", AMBER)
+            for key in sorted(ACTIONS, key=int):
+                name, _fn = ACTIONS[key]
+                say(f"{key}) {name}")
+            say("D) Toggle dry run    Q) Quit")
+            state = "ON (preview only)" if DRY_RUN else "OFF (changes apply after confirm)"
+            warn(f"Dry run is {state}")
+            choice = input("SELECT> ").strip().upper()
+            if choice in ("", "Q"):
+                break
+            if choice == "D":
+                DRY_RUN = not DRY_RUN
+                continue
+            if choice in ACTIONS:
+                ACTIONS[choice][1]()
+                pause()
+            else:
+                error(f"INVALID OPTION: {choice}")
 
+    except (EOFError, KeyboardInterrupt):
+        print()
+        say("Exiting media console.", AMBER)
 
 if __name__ == "__main__":
     main()

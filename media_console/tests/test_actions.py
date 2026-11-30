@@ -203,3 +203,12 @@ def test_dry_run_never_calls_new_action_bodies(monkeypatch):
     run_actions([("PC", {"host": "x"})], lambda it: "plan", lambda it: calls.append(it) or True,
                 "reboot")
     assert calls == []
+
+
+def test_tdarr_request_refuses_plain_http(monkeypatch):
+    # The API key must never be sent over plain HTTP.
+    monkeypatch.setitem(tools.CFG, "tdarr_url", "http://10.0.0.5:8265")
+    monkeypatch.setenv(tools.CFG["tdarr_api_key_env"], "secret")
+    import pytest
+    with pytest.raises(ValueError, match="https"):
+        tools.tdarr_request({"data": {}})

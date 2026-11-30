@@ -73,7 +73,7 @@ Settings for the safe tools live in `media_console/config.json`:
     "plex_sections": [67, 3, 60, 71, 73, 74, 75, 5],
     "tv_dupes_dir": "N:\\TV Shows\\D",
     "report_dir": "N:\\",
-    "tdarr_url": "http://10.120.1.147:8265",
+    "tdarr_url": "https://10.120.1.147:8265",
     "tdarr_api_key_env": "TDARR_API_KEY",
     "tdarr_out_ext": ".mkv",
     "tdarr_finished_dir": "N:\\aaa_finished",
@@ -92,7 +92,8 @@ setup (the `N:` drive, the Tdarr address, and the Plex section IDs).
 
 Secrets are never stored in the config. Tdarr's API key is read from the
 environment variable named in `tdarr_api_key_env` (set `TDARR_API_KEY` before
-starting the console). WinRM passwords are prompted for at reboot time.
+starting the console). The key is only sent over HTTPS: the tools refuse to run
+Tdarr actions if `tdarr_url` does not start with `https://`. WinRM passwords are prompted for at reboot time.
 
 The tools check the config at startup. If a key is missing, has the wrong type,
 is out of range, or is misspelled, they print every problem and exit before
@@ -100,9 +101,14 @@ doing anything.
 
 ## Installing
 
+The package installs its dependencies only; it does not install a console
+command. Run the console from the `media_console` folder:
+
 ```bat
 pip install -e ".[dev]"            :: tests and lint
 pip install -e ".[winrm]"          :: adds pywinrm for remote reboot (item 15)
+cd media_console
+python tools.py
 ```
 
 ## Trying it safely: rehearsal on a sample library
@@ -184,4 +190,4 @@ equivalent for it.
 
 ## Licence
 
-No licence is set yet.
+MIT. See [LICENSE](LICENSE).
