@@ -474,7 +474,7 @@ G = "\033[38;2;44;255;87m"
 A = "\033[38;2;255;178;0m"
 R = "\033[0m"
 
-DEFAULT_TDARR_URL = "http://10.120.1.147:8265"
+DEFAULT_TDARR_URL = "https://10.120.1.147:8265"
 DEFAULT_API_KEY = ""
 DEFAULT_HANDBRAKE_CLI = r"C:\Program Files\HandBrake\HandBrakeCLI.exe"
 DEFAULT_FINISHED_DIR = r"N:\aaa_finished"
@@ -638,7 +638,12 @@ def main():
                 subprocess.run([rar_cmd, "a", "-ep", base, full_path], check=False)
     elif choice == "3":
         name = input(f"{A}Enter base filename for archive: {R}").strip()
-        subprocess.run([rar_cmd, "a", f"{name}_{today}"], check=False)
+        top_files = [os.path.join(dir_path, f) for f in os.listdir(dir_path)
+                     if os.path.isfile(os.path.join(dir_path, f))]
+        if top_files:
+            subprocess.run([rar_cmd, "a", f"{name}_{today}", *top_files], check=False)
+        else:
+            print(f"{A}No files found in {dir_path}.{R}")
     elif choice == "4":
         name = input(f"{A}Enter base filename for archive: {R}").strip()
         subprocess.run([rar_cmd, "a", "-r", name], check=False)

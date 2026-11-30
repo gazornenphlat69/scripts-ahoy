@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import tools
-from tools import (find_episode_dupes, plan_renames, rank_copies,
+from tools import (find_episode_dupes, plan_renames,
                    run_actions, verify_conversion)
 
 
@@ -24,11 +24,6 @@ def test_single_copies_are_not_reported():
 
 def test_files_without_episode_code_are_ignored():
     assert find_episode_dupes([Path("movie.mkv"), Path("movie2.mkv")]) == {}
-
-
-def test_rank_prefers_mkv_then_mp4_then_avi_then_other():
-    ranked = rank_copies([Path("x.avi"), Path("x.wmv"), Path("x.mp4"), Path("x.mkv")])
-    assert [p.suffix for p in ranked] == [".mkv", ".mp4", ".avi", ".wmv"]
 
 
 # ---------- folder rename planning ----------

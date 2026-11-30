@@ -3,6 +3,7 @@ name = "scripts-ahoy"
 version = "0.2.0"
 description = "Windows console toolkit for maintaining a media library."
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.10"
 # The core tools use only the standard library.
 dependencies = []
