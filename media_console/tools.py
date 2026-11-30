@@ -391,7 +391,7 @@ def mka_to_mp3():
     if not folder:
         return
     sources = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".mka")
-    convert_to_mp3(sources, MKA_ARGS, "convert MKA to 320k MP3, verify, then DELETE each MKA")
+    convert_to_mp3(sources, MKA_ARGS, "convert MKA to 320k stereo MP3 (multichannel audio is mixed down to stereo, 44.1 kHz), verify, then DELETE each MKA")
 
 
 # ---------- 8 and 9. Folder renames ----------
@@ -514,6 +514,9 @@ def tdarr_cleanup():
         records = tdarr_request({"data": {"collection": "FileJSONDB", "mode": "getAll"}})
     except Exception as e:  # nothing has been changed yet
         error(f"Could not query Tdarr at {CFG['tdarr_url']}: {e}")
+        if "CERTIFICATE_VERIFY_FAILED" in str(e):
+            error("The Tdarr server's HTTPS certificate is not trusted (often self-signed). "
+                  "Install a trusted certificate on Tdarr; the tools do not skip certificate checks.")
         return
 
     finished, failed = Path(CFG["tdarr_finished_dir"]), Path(CFG["tdarr_failed_dir"])
@@ -552,14 +555,17 @@ def tdarr_cleanup():
         if (size_ok and verify_conversion(rc, d_src, d_out, tol)
                 and count_streams(out, ffprobe, "v") >= 1
                 and decodes_cleanly(out, CFG["ffmpeg"])):
-            src.unlink()
-            say(f"OK {out.name} (verified, source deleted)")
             if it["doc_id"]:
                 try:
                     tdarr_request({"data": {"collection": "FileJSONDB",
                                             "mode": "removeOne", "docID": it["doc_id"]}})
                 except Exception as e:
-                    warn(f"Source deleted, but the Tdarr record could not be removed: {e}")
+                    error(f"KEPT {src.name}: could not remove its Tdarr record ({e}). "
+                          "The source is not deleted, so nothing is orphaned; fix the Tdarr "
+                          "connection and run again.")
+                    return False
+            src.unlink()
+            say(f"OK {out.name} (verified, Tdarr record removed, source deleted)")
             return True
         out.unlink(missing_ok=True)  # out was chosen to be a free name, so this is ours
         failed.mkdir(parents=True, exist_ok=True)
