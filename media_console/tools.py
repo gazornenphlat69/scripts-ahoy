@@ -16,21 +16,20 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import urllib.request
-import uuid
 from datetime import datetime
 from pathlib import Path
 
-from common import (AMBER, BASE_DIR, RESET, ConfigError, ask_dir, confirm, error,
-                    have_command, load_config, pause, probe_duration, say, warn)
+from .common import (AMBER, BASE_DIR, RESET, ConfigError, ask_dir, confirm, error,
+                     have_command, load_config, pause, probe_duration, say, warn)
 
+CONFIG_ERROR = None
 try:
     CFG = load_config()
 except ConfigError as e:
-    print(f"ERROR: {e}")
-    print("Fix config.json and start again.")
-    sys.exit(1)
+    # Importing must never exit the process: main() reports this and stops.
+    CONFIG_ERROR = e
+    CFG = {}
 
 DRY_RUN = True
 
@@ -39,7 +38,17 @@ VIDEO_EXTS = (".mkv", ".mp4", ".avi")
 PRIORITY = {".mkv": 1, ".mp4": 2, ".avi": 3}
 FLAC_ARGS = ["-vn", "-map_metadata", "0", "-id3v2_version", "3", "-b:a", "320k"]
 MKA_ARGS = ["-vn", "-ar", "44100", "-ac", "2", "-b:a", "320k"]
-EPISODE_RE = re.compile(r"S\d{2}E\d{2}", re.IGNORECASE)
+# S1E1, S01E01, multi-episode S01E01E02 / S01E01-E02. Absolute numbering is not matched.
+EPISODE_RE = re.compile(r"S(\d{1,2})E(\d{1,3})((?:[-_]?E\d{1,3})*)", re.IGNORECASE)
+
+
+def episode_key(stem):
+    """Normalised code such as S01E02 or S01E01E02, or None if the name has none."""
+    m = EPISODE_RE.search(stem)
+    if not m:
+        return None
+    episodes = [m.group(2)] + re.findall(r"\d{1,3}", m.group(3))
+    return f"S{int(m.group(1)):02d}" + "".join(f"E{int(e):02d}" for e in episodes)
 
 
 # ---------- pure helpers (no filesystem changes; these are what the tests cover) ----------
@@ -48,9 +57,9 @@ def find_episode_dupes(videos):
     """Group video paths by SxxEyy code and keep only codes with more than one file."""
     episodes = {}
     for p in videos:
-        m = EPISODE_RE.search(Path(p).stem)
-        if m:
-            episodes.setdefault(m.group(0).upper(), []).append(Path(p))
+        key = episode_key(Path(p).stem)
+        if key:
+            episodes.setdefault(key, []).append(Path(p))
     return {ep: fs for ep, fs in sorted(episodes.items()) if len(fs) > 1}
 
 
@@ -195,6 +204,36 @@ def run_actions(items, describe, act, label, word="APPLY"):
     say(f"Finished: {ok}/{len(items)} succeeded.")
 
 
+DELETED, KEPT, FAILED = "deleted", "kept", "failed"
+
+
+def verified_delete(path, checks, before_delete=None, remove=None):
+    """The one place a source is deleted after conversion or archiving.
+
+    checks: (description, callable) pairs run in order; the first failure stops
+    and nothing is removed. before_delete (e.g. removing a Tdarr record) runs
+    after every check passes; if it raises, the file is kept. Returns DELETED,
+    KEPT (verified but kept), or FAILED (a check did not pass).
+    """
+    name = Path(path).name
+    for description, check in checks:
+        if not check():
+            error(f"NOT DELETED {name}: {description}")
+            return FAILED
+    if before_delete is not None:
+        try:
+            before_delete()
+        except Exception as e:
+            error(f"NOT DELETED {name}: {e}")
+            return KEPT
+    try:
+        (remove or (lambda: Path(path).unlink()))()
+    except OSError as e:
+        error(f"Could not delete {name}: {e}")
+        return KEPT
+    return DELETED
+
+
 def move(item):
     src, dst = item
     try:
@@ -220,10 +259,10 @@ def fix_music_duplicates():
     items = []
     for sub in sorted(p for p in root.iterdir() if p.is_dir()):
         for f in sorted(sub.iterdir()):
-            if f.is_file() and f.suffix.lower() in AUDIO_EXTS:
-                items.append((f, sub / f"track_{uuid.uuid4().hex[:8]}" / f.name))
+            if f.is_file() and f.suffix.lower() in AUDIO_EXTS and not (sub / f.stem).exists():
+                items.append((f, sub / f.stem / f.name))
     run_actions(items, move_describe, move,
-                "move audio files into their own unique subfolders")
+                "move each audio file into a subfolder named after the track")
 
 
 # ---------- 3. Scan duplicates (report only, never deletes) ----------
@@ -234,7 +273,8 @@ def scan_duplicates():
     if not folder.is_dir():
         error(f"Not found: {folder}")
         return
-    if not have_command(ffprobe):
+    probed = have_command(ffprobe)
+    if not probed:
         warn("ffprobe not found; duplicates will be ranked by container only.")
     now = datetime.now()
     report = Path(CFG["report_dir"]) / f"duplicate_scan_{now:%Y%m%d_%H%M%S}.txt"
@@ -256,7 +296,10 @@ def scan_duplicates():
         lf.write(f"Video files found: {len(videos)}\n")
         lf.write("Ranking: resolution, then bitrate, then MKV > MP4 > AVI. "
                  "This scan deletes nothing.\n")
-        lf.write("Copies with 'quality unknown' could not be probed by ffprobe.\n\n")
+        lf.write("Copies with 'quality unknown' could not be probed by ffprobe.\n")
+        if not probed:
+            lf.write("ffprobe was not available: copies are ranked by container only.\n")
+        lf.write("\n")
         for ep, fs in dupes.items():
             entries = []
             for p in fs:
@@ -304,14 +347,10 @@ def archive_folder(item, rar):
     verified = rc == 0 and subprocess.run(
         [rar, "t", "-idq", str(archive)], check=False,
     ).returncode == 0
-    if verified:
-        try:
-            shutil.rmtree(folder)
-            say(f"OK {folder.name}: archived, verified, original removed.")
-            return True
-        except OSError as e:
-            error(f"Archived {folder.name} but could not remove original: {e}")
-            return False
+    if verified_delete(folder, [("archive did not verify", lambda: verified)],
+                       remove=lambda: shutil.rmtree(folder)) == DELETED:
+        say(f"OK {folder.name}: archived, verified, original removed.")
+        return True
     archive.unlink(missing_ok=True)
     error(f"FAILED {folder.name} (rar exit {rc}); original kept.")
     return False
@@ -364,11 +403,12 @@ def convert_to_mp3(sources, extra, label):
         ).returncode
         d_src = probe_duration(src, ffprobe)
         d_out = probe_duration(out, ffprobe) if rc == 0 and out.exists() else None
-        # Cheap checks first; the slow decode only runs if they all pass.
-        if (verify_conversion(rc, d_src, d_out, tol)
-                and count_streams(out, ffprobe, "a") >= 1
-                and decodes_cleanly(out, ffmpeg)):
-            src.unlink()
+        checks = [
+            ("ffmpeg failed or durations differ", lambda: verify_conversion(rc, d_src, d_out, tol)),
+            ("no audio stream in output", lambda: count_streams(out, ffprobe, "a") >= 1),
+            ("output does not decode cleanly", lambda: decodes_cleanly(out, ffmpeg)),
+        ]
+        if verified_delete(src, checks) == DELETED:
             say(f"OK {src.name} -> {out.name} (verified, source deleted)")
             return True
         out.unlink(missing_ok=True)
@@ -391,7 +431,7 @@ def mka_to_mp3():
     if not folder:
         return
     sources = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".mka")
-    convert_to_mp3(sources, MKA_ARGS, "convert MKA to 320k MP3, verify, then DELETE each MKA")
+    convert_to_mp3(sources, MKA_ARGS, "convert MKA to 320k stereo MP3 (multichannel audio is mixed down to stereo, 44.1 kHz), verify, then DELETE each MKA")
 
 
 # ---------- 8 and 9. Folder renames ----------
@@ -514,6 +554,9 @@ def tdarr_cleanup():
         records = tdarr_request({"data": {"collection": "FileJSONDB", "mode": "getAll"}})
     except Exception as e:  # nothing has been changed yet
         error(f"Could not query Tdarr at {CFG['tdarr_url']}: {e}")
+        if "CERTIFICATE_VERIFY_FAILED" in str(e):
+            error("The Tdarr server's HTTPS certificate is not trusted (often self-signed). "
+                  "Install a trusted certificate on Tdarr; the tools do not skip certificate checks.")
         return
 
     finished, failed = Path(CFG["tdarr_finished_dir"]), Path(CFG["tdarr_failed_dir"])
@@ -548,19 +591,27 @@ def tdarr_cleanup():
         size_ok = out.is_file() and out.stat().st_size >= min_bytes
         d_src = probe_duration(src, ffprobe)
         d_out = probe_duration(out, ffprobe) if size_ok else None
-        # Cheap checks first; the slow decode only runs if they all pass.
-        if (size_ok and verify_conversion(rc, d_src, d_out, tol)
-                and count_streams(out, ffprobe, "v") >= 1
-                and decodes_cleanly(out, CFG["ffmpeg"])):
-            src.unlink()
-            say(f"OK {out.name} (verified, source deleted)")
+        checks = [
+            ("output is missing or too small", lambda: size_ok),
+            ("durations or ffmpeg exit code do not match", lambda: verify_conversion(rc, d_src, d_out, tol)),
+            ("no video stream in output", lambda: count_streams(out, ffprobe, "v") >= 1),
+            ("output does not decode cleanly", lambda: decodes_cleanly(out, CFG["ffmpeg"])),
+        ]
+
+        def remove_record():
             if it["doc_id"]:
-                try:
-                    tdarr_request({"data": {"collection": "FileJSONDB",
-                                            "mode": "removeOne", "docID": it["doc_id"]}})
-                except Exception as e:
-                    warn(f"Source deleted, but the Tdarr record could not be removed: {e}")
+                tdarr_request({"data": {"collection": "FileJSONDB",
+                                        "mode": "removeOne", "docID": it["doc_id"]}})
+
+        outcome = verified_delete(src, checks, before_delete=remove_record)
+        if outcome == DELETED:
+            say(f"OK {out.name} (verified, Tdarr record removed, source deleted)")
             return True
+        if outcome == KEPT:
+            # Verified, but the Tdarr record is still there: keep the source, do not move it.
+            error(f"KEPT {src.name}: the Tdarr record could not be removed. Fix the Tdarr "
+                  "connection and run again.")
+            return False
         out.unlink(missing_ok=True)  # out was chosen to be a free name, so this is ours
         failed.mkdir(parents=True, exist_ok=True)
         dest = unique_output_path(failed, src.stem, src.suffix)
@@ -849,6 +900,10 @@ ACTIONS = {
 
 
 def main():
+    if CONFIG_ERROR is not None:
+        error(f"ERROR: {CONFIG_ERROR}")
+        error("Fix config.json and start again.")
+        return 1
     try:
         global DRY_RUN
         while True:

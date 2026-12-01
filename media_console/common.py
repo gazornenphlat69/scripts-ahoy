@@ -86,12 +86,23 @@ def validate_config(cfg) -> list:
             continue
         if isinstance(value, str) and not value.strip():
             problems.append(f"{key}: must not be empty")
+        if key == "tdarr_url" and value.strip():
+            if not value.startswith("https://"):
+                problems.append("tdarr_url: must start with https:// (the API key is never sent over plain HTTP)")
+            elif value.endswith("/"):
+                problems.append("tdarr_url: remove the trailing slash")
+            continue
+        if key == "tdarr_out_ext" and value.strip() and not value.startswith("."):
+            problems.append(f"{key}: must start with a dot, e.g. .mkv")
+            continue
         if key == "plex_sections":
             if not value:
                 problems.append(f"{key}: must not be empty")
             elif any(isinstance(s, bool) or not isinstance(s, int) or s < 1 for s in value):
                 problems.append(f"{key}: every entry must be a positive whole number")
             continue
+        if key == "winrm_port" and value > 65535:
+            problems.append(f"winrm_port: must be at most 65535, got {value}")
         if minimum is not None and value < minimum:
             problems.append(f"{key}: must be at least {minimum}, got {value}")
     unknown = sorted(set(cfg) - set(REQUIRED_CONFIG))

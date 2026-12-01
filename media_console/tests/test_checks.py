@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from tools import count_streams, decodes_cleanly
+from media_console.tools import count_streams, decodes_cleanly
 
 HAVE_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
 

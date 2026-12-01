@@ -13,13 +13,26 @@ dependencies = []
 winrm = ["pywinrm>=0.4"]
 dev = ["pytest>=8", "ruff>=0.5"]
 
+[project.scripts]
+media-console = "media_console.tools:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["media_console"]
+
+[tool.setuptools.package-data]
+media_console = ["config.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["media_console/tests"]
+markers = ["smoke: runs real ffmpeg on the sample library (set MEDIA_CONSOLE_SMOKE=1)"]
 
 [tool.ruff]
 line-length = 110
 target-version = "py310"
-extend-exclude = ["legacy"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B"]

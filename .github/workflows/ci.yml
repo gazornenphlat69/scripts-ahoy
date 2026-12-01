@@ -9,9 +9,6 @@ jobs:
     # Windows, because the tools target Windows and some code paths
     # (registry, APPDATA, shutdown, Rar.exe paths) only behave correctly there.
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: media_console
     steps:
       - uses: actions/checkout@v4
 
@@ -19,11 +16,34 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dev dependencies
-        run: python -m pip install --upgrade pip pytest ruff
+      - name: Install package and dev dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
 
       - name: Lint
         run: ruff check .
 
       - name: Test
         run: python -m pytest -q
+
+  smoke:
+    # Runs real ffmpeg against the sample library. Smoke tests are skipped
+    # unless MEDIA_CONSOLE_SMOKE=1, so only this job runs them.
+    needs: test
+    runs-on: windows-latest
+    env:
+      MEDIA_CONSOLE_SMOKE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ffmpeg
+        run: choco install ffmpeg -y --no-progress
+
+      - name: Install package and dev dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
+
+      - name: Smoke tests
+        run: python -m pytest -q -m smoke media_console/tests/test_smoke.py

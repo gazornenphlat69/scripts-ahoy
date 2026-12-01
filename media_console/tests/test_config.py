@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from common import ConfigError, load_config, validate_config
+from media_console.common import ConfigError, load_config, validate_config
 
 VALID = {
     "ffmpeg": "ffmpeg",
@@ -14,7 +14,7 @@ VALID = {
     "plex_sections": [67, 3],
     "tv_dupes_dir": "N:\\TV Shows\\D",
     "report_dir": "N:\\",
-    "tdarr_url": "http://10.0.0.5:8265",
+    "tdarr_url": "https://10.0.0.5:8265",
     "tdarr_api_key_env": "TDARR_API_KEY",
     "tdarr_out_ext": ".mkv",
     "tdarr_finished_dir": "N:\\aaa_finished",
@@ -125,3 +125,23 @@ def test_load_config_reports_bad_json(tmp_path):
 def test_load_config_reports_missing_file(tmp_path):
     with pytest.raises(ConfigError, match="not found"):
         load_config(tmp_path / "nope.json")
+
+
+def test_tdarr_url_must_be_https():
+    cfg = dict(VALID, tdarr_url="http://10.0.0.5:8265")
+    assert any("https://" in p for p in validate_config(cfg))
+
+
+def test_tdarr_url_must_not_end_with_slash():
+    cfg = dict(VALID, tdarr_url="https://10.0.0.5:8265/")
+    assert any("trailing slash" in p for p in validate_config(cfg))
+
+
+def test_winrm_port_must_be_at_most_65535():
+    cfg = dict(VALID, winrm_port=70000)
+    assert any("at most 65535" in p for p in validate_config(cfg))
+
+
+def test_tdarr_out_ext_must_start_with_dot():
+    cfg = dict(VALID, tdarr_out_ext="mkv")
+    assert any("tdarr_out_ext" in p and "dot" in p for p in validate_config(cfg))
